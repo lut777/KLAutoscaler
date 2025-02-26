@@ -1,7 +1,13 @@
 
-#include <bpf/bpf_helpers.h>
 #include <linux/types.h>
-#include <linux/bpf.h>
+// #include <linux/bpf.h>
+#include "common.h"
+#include "bpf_endian.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+// #include "vmlinux.h"
+// #include <bpf/bpf_core_read.h>
+
 
 struct target_key{
     __u32 ip4;
@@ -12,28 +18,67 @@ struct target_key{
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
     __uint(max_entries, 1024);
-    __type(key, struct target_key);
-    __type(value, __u8);
+    __type(value, struct target_key);
+    __type(key, __u32);
 } target_map SEC(".maps");
 
 struct result_t
 {
     __u64 timestamp;
-    __type(key, struct target_key);
+    struct target_key key;
 };
 
-struct sync
-{
+struct {
     __uint(type, BPF_MAP_TYPE_HASH);
     __uint(max_entries, 1024);
-    __type(key, struct target_key);
+    __type(value, struct result_t);
+	__type(key, __u32);
 }result_map SEC(".maps");
+
+
+static __always_inline int parse_v4_tcp(struct xdp_md *ctx, struct ethhdr *eth_addr, struct iphdr *ip_addr, struct tcphdr **tcp_addr) {
+	void *data_end = (void *)(long)ctx->data_end;
+	void *data     = (void *)(long)ctx->data;
+
+	struct tcphdr *tcp = (void *)((char *)ip_addr + (ip_addr->ihl << 2));
+	//struct tcphdr *tcp = (void *)(data + sizeof(struct ethhdr) + + (ip_addr->ihl << 2));
+	if ((void *)(tcp + 1) > data_end) {
+		bpf_printk("TCP header is too short");
+		return 0;
+	}
+	*tcp_addr = tcp;
+	return 1;
+}
 
 /*
 Attempt to parse the IPv4 source address from the packet.
 Returns 0 if there is no IPv4 header field; otherwise returns non-zero.
 */
-static __always_inline int parse_ip_src_addr(struct xdp_md *ctx, __u32 *ip_src_addr) {
+static __always_inline int parse_ip4_dst_addr(struct xdp_md *ctx, struct ethhdr *eth_addr, struct iphdr **ip_addr) {
+	void *data_end = (void *)(long)ctx->data_end;
+
+	// Then parse the IP header.
+	struct iphdr *ip = (void *)(eth_addr + 1); 
+	if ((void *)(ip + 1) > data_end) {
+		return 0;
+	}
+
+	// Return the source IP address in network byte order.
+	*ip_addr = ip;
+	return 1;
+}
+
+/**
+ * Parses the IP header from a network packet.
+ * 
+ * This function attempts to parse the ethernet header from the packet data provided by the XDP context.
+ * It ensures that the packet data is sufficient to contain at least the entire ethernet header before parsing.
+ * 
+ * @param ctx Pointer to the XDP metadata structure, containing the packet data and its end pointer.
+ * @param eth_addr Pointer to a pointer to a structure for storing the parsed ethernet header.
+ * @return Returns 1 if the parsing is successful, indicating that the packet data contains a complete ethernet header; otherwise returns 0.
+ */
+static __always_inline int parse_ip(struct  xdp_md *ctx, struct ethhdr **eth_addr) {
 	void *data_end = (void *)(long)ctx->data_end;
 	void *data     = (void *)(long)ctx->data;
 
@@ -42,25 +87,41 @@ static __always_inline int parse_ip_src_addr(struct xdp_md *ctx, __u32 *ip_src_a
 	if ((void *)(eth + 1) > data_end) {
 		return 0;
 	}
-
-	if (eth->h_proto != bpf_htons(ETH_P_IP)) {
-		// The protocol is not IPv4, so we can't parse an IPv4 source address.
-		return 0;
-	}
-
-	// Then parse the IP header.
-	struct iphdr *ip = (void *)(eth + 1);
-	if ((void *)(ip + 1) > data_end) {
-		return 0;
-	}
-
-	// Return the source IP address in network byte order.
-	*ip_src_addr = (__u32)(ip->saddr);
-	return 1;
+	*eth_addr = eth;
+	return 1; 
 }
 
 SEC("xdp")
 int xdp_prog(struct xdp_md *ctx){
-    
+	struct ethhdr *eth_addr;
+	if (!parse_ip(ctx, &eth_addr)) {
+		// Not an IPv4 packet, so don't count it.
+		goto done;
+	}
+	bpf_printk("Ethernet protocol: %x", eth_addr->h_proto);
+ 	int eth_protocol = eth_addr->h_proto;
+	if (eth_protocol == bpf_htons(ETH_P_IP)) {
+ 		__u32 dst_ip;
+		__u32 src_ip;
+		struct iphdr *ip_addr;
+		if (!parse_ip4_dst_addr(ctx, eth_addr, &ip_addr)) {
+			// Not an IPv4 packet, so don't count it.
+			goto done;
+		}
+		int ip_protocol = ip_addr->protocol;
+		if (ip_protocol == IPPROTO_TCP) {
+			struct tcphdr *tcp_addr;
+			if (!parse_v4_tcp(ctx, eth_addr, ip_addr, &tcp_addr)){
+				goto done;
+			}
+			bpf_printk("TCP port: %d, port2: %d", bpf_ntohs(tcp_addr->dest), bpf_ntohs(tcp_addr->source));
+		}	 
+	} 
+
+
+done:
+	// Try changing this to XDP_DROP and see what happens!
+	return XDP_PASS;
 }
 
+char __license[] SEC("license") = "GPL";
