@@ -110,6 +110,7 @@ int xdp_prog(struct xdp_md *ctx){
 		}
 		int ip_protocol = ip_addr->protocol;
 		if (ip_protocol == IPPROTO_TCP) {
+			// get TCP header and check if it is SYN
 			struct tcphdr *tcp_addr;
 			if (!parse_v4_tcp(ctx, eth_addr, ip_addr, &tcp_addr)){
 				goto done;
@@ -118,9 +119,19 @@ int xdp_prog(struct xdp_md *ctx){
 				bpf_printk("TCP port: %d, port2: %d", bpf_ntohs(tcp_addr->dest), bpf_ntohs(tcp_addr->source));
 				bpf_printk("TCP dst address: %x", ip_addr->daddr);
 			}
-		}	 
+		} 
+		// else if (ip_protocol == IPPROTO_UDP) {
+		// TODO: get UDP header and check if it is SYN
+			
 	} 
+	// else if (ip_protocol == IPPROTO_ICMP) {}
+	// ping could not awake the service
 
+	// else if (ip_protocol == ETH_P_IPV6) {}
+	// TODO: support ipv6 autoscaling
+
+	// else if (ip_protocol == ETH_P_ARP) {}
+	// arp should not awake the service
 
 done:
 	// Try changing this to XDP_DROP and see what happens!
