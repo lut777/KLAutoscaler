@@ -98,7 +98,7 @@ int xdp_prog(struct xdp_md *ctx){
 		// Not an IPv4 packet, so don't count it.
 		goto done;
 	}
-	bpf_printk("Ethernet protocol: %x", eth_addr->h_proto);
+// 	bpf_printk("Ethernet protocol: %d", eth_addr->h_proto);
  	int eth_protocol = eth_addr->h_proto;
 	if (eth_protocol == bpf_htons(ETH_P_IP)) {
  		__u32 dst_ip;
@@ -114,7 +114,10 @@ int xdp_prog(struct xdp_md *ctx){
 			if (!parse_v4_tcp(ctx, eth_addr, ip_addr, &tcp_addr)){
 				goto done;
 			}
-			bpf_printk("TCP port: %d, port2: %d", bpf_ntohs(tcp_addr->dest), bpf_ntohs(tcp_addr->source));
+			if (tcp_addr->syn == 1 && tcp_addr->ack == 0) {
+				bpf_printk("TCP port: %d, port2: %d", bpf_ntohs(tcp_addr->dest), bpf_ntohs(tcp_addr->source));
+				bpf_printk("TCP dst address: %x", ip_addr->daddr);
+			}
 		}	 
 	} 
 

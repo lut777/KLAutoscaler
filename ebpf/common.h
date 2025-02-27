@@ -14,7 +14,13 @@ struct ethhdr {
 };
 
 struct iphdr {
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 	__u8 ihl:4, version:4;
+#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    __u8 version:4, ihl:4;
+#else
+#error "Please fix <asm/byteorder.h>"
+#endif
 	__u8 tos;
 	__be16 tot_len;
 	__be16 id;
@@ -33,11 +39,14 @@ struct tcphdr
 	__be16 dest;
 	__be32 seq;
 	__be32 ack_seq;
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 	__u16 res1:4, doff:4, fin:1, syn:1, rst:1, psh:1, ack:1, urg:1, ece:1, cwr:1;
-	__u16 res2:8;
+#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	__u16 doff:4, res1:4, cwr:1, ece:1, urg:1, ack:1, psh:1, rst:1, syn:1, fin:1;
+#else
+#error "Please fix <asm/byteorder.h>"
+#endif
 	__be16 window;
 	__sum16 check;
 	__sum16 urg_ptr;
-	__u32 options[0];
-	__u32 data[0];
 };
