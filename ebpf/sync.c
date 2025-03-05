@@ -1,11 +1,13 @@
 
-#include <linux/types.h>
+// #include <linux/types.h>
 // #include <linux/bpf.h>
+#include "vmlinux.h"
 #include "common.h"
 #include "bpf_endian.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
-// #include "vmlinux.h"
+#include <bpf/bpf_core_read.h>
+
 // #include <bpf/bpf_core_read.h>
 
 
@@ -22,6 +24,7 @@ struct {
     __type(key, __u32);
 } target_map SEC(".maps");
 
+
 struct result_t
 {
     __u64 timestamp;
@@ -35,6 +38,18 @@ struct {
 	__type(key, __u32);
 }result_map SEC(".maps");
 
+static __always_inline int parse_udp(struct xdp_md *ctx, struct ethhdr *eth_addr, struct iphdr *ip_addr, struct udphdr **udp_addr) {
+	void *data_end = (void *)(long)ctx->data_end;
+	void *data     = (void *)(long)ctx->data;
+
+	struct udphdr *udp = (void *)((char *)ip_addr + (ip_addr->ihl << 2));
+	if ((void *)(udp + 1) > data_end) {
+		bpf_printk("UDP header is too short");
+		return 0;
+	}
+	*udp_addr = udp;
+	return 1;
+}
 
 static __always_inline int parse_v4_tcp(struct xdp_md *ctx, struct ethhdr *eth_addr, struct iphdr *ip_addr, struct tcphdr **tcp_addr) {
 	void *data_end = (void *)(long)ctx->data_end;
@@ -98,7 +113,6 @@ int xdp_prog(struct xdp_md *ctx){
 		// Not an IPv4 packet, so don't count it.
 		goto done;
 	}
-// 	bpf_printk("Ethernet protocol: %d", eth_addr->h_proto);
  	int eth_protocol = eth_addr->h_proto;
 	if (eth_protocol == bpf_htons(ETH_P_IP)) {
  		__u32 dst_ip;
@@ -120,9 +134,13 @@ int xdp_prog(struct xdp_md *ctx){
 				bpf_printk("TCP dst address: %x", ip_addr->daddr);
 			}
 		} 
-		// else if (ip_protocol == IPPROTO_UDP) {
-		// TODO: get UDP header and check if it is SYN
-			
+		else if (ip_protocol == IPPROTO_UDP) {
+			struct udphdr *udp_addr;
+			if (!parse_udp(ctx, eth_addr, ip_addr, &udp_addr)){
+				goto done;
+			}
+			// TODO: get UDP header and check if its dst address is svc
+		}			
 	} 
 	// else if (ip_protocol == IPPROTO_ICMP) {}
 	// ping could not awake the service
