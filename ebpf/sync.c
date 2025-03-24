@@ -9,34 +9,24 @@
 #include <bpf/bpf_core_read.h>
 
 // #include <bpf/bpf_core_read.h>
-
-
-struct target_key{
-    __u32 ip4;
-    __u16 port;
-    __u16 nodeport;
-};
-
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 1024);
+    __uint(max_entries, 4096);
     __type(value, struct target_key);
     __type(key, __u32);
-} target_map SEC(".maps");
-
-
-struct result_t
-{
-    __u64 timestamp;
-    struct target_key key;
-};
+} kla_target_map SEC(".maps");
 
 struct {
-    __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 1024);
-    __type(value, struct result_t);
-	__type(key, __u32);
-}result_map SEC(".maps");
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 4096);
+} kla_result_ringbuff SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 4096);
+	__type(key, __u16);
+	__type(value, __u16);
+} kla_nodeports SEC(".maps");
 
 static __always_inline int parse_udp(struct xdp_md *ctx, struct ethhdr *eth_addr, struct iphdr *ip_addr, struct udphdr **udp_addr) {
 	void *data_end = (void *)(long)ctx->data_end;
@@ -130,10 +120,25 @@ int xdp_prog(struct xdp_md *ctx){
 				goto done;
 			}
 			if (tcp_addr->syn == 1 && tcp_addr->ack == 0) {
-				bpf_printk("TCP port: %d, port2: %d", bpf_ntohs(tcp_addr->dest), bpf_ntohs(tcp_addr->source));
-				bpf_printk("TCP dst address: %x", ip_addr->daddr);
+//				bpf_printk("TCP port: %d, port2: %d", bpf_ntohs(tcp_addr->dest), bpf_ntohs(tcp_addr->source));
+//				bpf_printk("TCP dst address: %x", ip_addr->daddr);
+				struct target_key *value;
+				value = bpf_map_lookup_elem(&kla_target_map, &ip_addr->daddr);
+				if (value) {
+					bpf_printk("xdp found %x", value->ip4);
+					struct  result_t *result;
+					result = bpf_ringbuf_reserve(&kla_result_ringbuff, sizeof(struct result_t), 0);
+					if(!result){
+						bpf_printk("ringbuf_reserve failed\n");
+						goto done;
+					}
+					result->timestamp = bpf_ktime_get_ns();
+					result->key = *value;
+					bpf_ringbuf_submit(result, 0);
+					bpf_map_delete_elem(&kla_target_map, &ip_addr->daddr);
+				}
 			}
-		} 
+		}
 		else if (ip_protocol == IPPROTO_UDP) {
 			struct udphdr *udp_addr;
 			if (!parse_udp(ctx, eth_addr, ip_addr, &udp_addr)){

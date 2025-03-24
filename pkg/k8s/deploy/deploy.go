@@ -122,7 +122,7 @@ func (r *DevelopmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			NodePorts:    nodePorts,
 			DeployLister: deploys}
 		r.InfoChannel <- infoC
-		r.Listens.AddService(infoC)
+		//		r.Listens.AddService(infoC)
 	} else if *deployObject.Spec.Replicas > 0 {
 		r.Listens.DeleteService(svcs[0].Name, svcs[0].Namespace)
 	}

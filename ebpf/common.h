@@ -8,3 +8,15 @@
 // #define IPPROTO_UDP 17
 #define AF_INET	2
 #define AF_INET6 10
+
+struct target_key{
+    __u32 ip4;
+    __u16 port;
+    __u16 nodeport;
+};
+
+struct result_t
+{
+    __u64 timestamp;
+    struct target_key key;
+};

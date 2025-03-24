@@ -26,7 +26,7 @@ import (
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
 
-	"github.com/lut777/KLAutoscaler/pkg/ebpf"
+	ebpfManager "github.com/lut777/KLAutoscaler/pkg/ebpf"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/data"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/deploy"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/service"
@@ -214,7 +214,7 @@ func main() {
 
 	// DeployEbpf() initial ebpf manager and deploy ebpf programs
 	ctx, cancelFunc := context.WithCancel(context.Background())
-	eBPFMgr := ebpf.NewEbpfManager(infoListenChannel, setupLog, ListenList, ctx)
+	eBPFMgr := ebpfManager.NewEbpfManager(infoListenChannel, setupLog, ListenList, ctx)
 	setupLog.Info("Starting ebpf manager")
 	go eBPFMgr.Start()
 	defer cancelFunc()
