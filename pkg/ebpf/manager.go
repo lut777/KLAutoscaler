@@ -62,7 +62,7 @@ func (e *EbpfManager) Start() {
 
 	go e.sendInfos()
 	go e.readRingBuffer()
-	// go e.monitorSvc()
+	go e.monitorSvc()
 
 }
 
@@ -93,7 +93,6 @@ func (e *EbpfManager) sendInfos() {
 				e.log.Error(err, "convertSvcToTarget failed", "Service Name", actInfo.SvcEle.Name, "Namespace", actInfo.SvcEle.Namespace)
 				continue
 			}
-			e.log.Info("DEBUG  DEBUG DEBUG", "targSvc ip", targSvc.Ip4, "targSvc port", targSvc.Port)
 			if actInfo.Action == scaffold.ActionAdd {
 				info := actInfo.SvcEle
 				e.log.Info("eBPF add Info received", "Service Name", info.Name, "Namespace", info.Namespace, "service ip", targSvc.Ip4, "origin IP", info.IP)
@@ -180,6 +179,7 @@ func (e *EbpfManager) readRingBuffer() {
 		case <-e.ctx.Done():
 			return
 		case event := <-e.klaResultMap:
+			e.Listens.DelWithIP(event.Key.Ip4)
 			e.log.Info("revoke", "port", event.Key.Port, "ip", event.Key.Ip4)
 		}
 	}

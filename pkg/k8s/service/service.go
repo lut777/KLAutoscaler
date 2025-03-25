@@ -48,8 +48,22 @@ func (r *ServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			return ctrl.Result{}, nil
 		}
 
-		r.Listens.DeleteService(svcObject.Name, svcObject.Namespace)
-		log.Info("Service ebpf deleted", "Name", svcObject.Name, "Namespace", svcObject.Namespace)
+		delSvc, exist := r.Listens.GetService(svcObject.Name, svcObject.Namespace)
+		if exist {
+			infoC := data.ServiceElement{
+				Name:         delSvc.Name,
+				Namespace:    delSvc.Namespace,
+				IP:           delSvc.IP,
+				Ports:        delSvc.Ports,
+				NodePorts:    delSvc.NodePorts,
+				DeployLister: delSvc.DeployLister}
+			r.InfoChannel <- data.ServiceEleAction{
+				Action: scaffold.ActionDelete,
+				SvcEle: infoC,
+			}
+		}
+
+		log.Info("Service safely deleted", "Name", svcObject.Name, "Namespace", svcObject.Namespace)
 		return ctrl.Result{}, nil
 	}
 
@@ -67,17 +81,27 @@ func (r *ServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, nil
 	}
 
+	finalizers := svcObject.GetFinalizers()
+	newFinalizers, is := utils.IsRemoveString(finalizers, data.KLAFinalizer)
+	if !is {
+		newFinalizers = append(newFinalizers, data.KLAFinalizer)
+		svcObject.SetFinalizers(newFinalizers)
+		if err := r.Update(ctx, svcObject); err != nil {
+			log.Error(err, "Failed to add finalizer for Deployment", "Name", svcObject.Name, "Namespace", svcObject.Namespace)
+			return ctrl.Result{}, err
+		}
+	}
+
 	var alldps appsv1.DeploymentList
 	listOpts := []client.ListOption{
 		client.InNamespace(svcObject.Namespace),
 	}
 
-	log.Info("start find Deployments for service", "Name", svcObject.Name, "Namespace", svcObject.Namespace, "selectors", svcSelector)
+	log.Info("start finding Deployments for service", "Name", svcObject.Name, "Namespace", svcObject.Namespace, "selectors", svcSelector)
 	if err := r.List(ctx, &alldps, listOpts...); client.IgnoreNotFound(err) != nil {
 		return ctrl.Result{}, err
 	}
 
-	log.Info("find Deployments for service", "Name", svcObject.Name, "Namespace", svcObject.Namespace, "selectors", svcSelector)
 	dps := []appsv1.Deployment{}
 	for _, dp := range alldps.Items {
 		if utils.CompareMaps(dp.Spec.Template.GetObjectMeta().GetLabels(), svcSelector) {
@@ -94,17 +118,6 @@ func (r *ServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			log.Info("Multiple Deployments found for Service", "Name", dp.Name, "Namespace", dp.Namespace)
 		}
 		log.Info("Multiple Deployments found for Service, consider 1st deployment to use")
-	}
-
-	finalizers := svcObject.GetFinalizers()
-	newFinalizers, is := utils.IsRemoveString(finalizers, data.KLAFinalizer)
-	if !is {
-		newFinalizers = append(newFinalizers, data.KLAFinalizer)
-		svcObject.SetFinalizers(newFinalizers)
-		if err := r.Update(ctx, svcObject); err != nil {
-			log.Error(err, "Failed to add finalizer for Deployment", "Name", svcObject.Name, "Namespace", svcObject.Namespace)
-			return ctrl.Result{}, err
-		}
 	}
 
 	ports := make([]int, 0, len(svcObject.Spec.Ports))

@@ -2,6 +2,7 @@ package data
 
 import (
 	"fmt"
+	"net"
 	"sync"
 )
 
@@ -14,6 +15,7 @@ type ServiceElement struct {
 	Name         string
 	Namespace    string
 	IP           string
+	IP6          string
 	Ports        []int
 	NodePorts    []int
 	DeployLister map[string]DeploymentElement
@@ -41,6 +43,20 @@ func NewListenElement() *ListenElement {
 		Service:   make(map[string]ServiceElement),
 		Mux:       sync.RWMutex{},
 		nodePorts: make(map[int]string),
+	}
+}
+
+func (l *ListenElement) DelWithIP(ip uint32) {
+	ipString := net.IPv4(byte(ip>>24), byte(ip>>16), byte(ip>>8), byte(ip)).String()
+	l.Mux.Lock()
+	defer l.Mux.Unlock()
+	for _, svcEle := range l.Service {
+		if svcEle.IP == ipString {
+			for _, np := range svcEle.NodePorts {
+				delete(l.nodePorts, np)
+			}
+			delete(l.Service, svcEle.Name+"/"+svcEle.Namespace)
+		}
 	}
 }
 

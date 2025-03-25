@@ -50,15 +50,29 @@ func (r *DevelopmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 
 		svcs := r.Listens.GetServices()
+		var delSvc data.ServiceElement
 		for _, svc := range svcs {
 			for key := range svc.DeployLister {
 				if key == deployObject.Name+"/"+deployObject.Namespace && len(svc.DeployLister) == 1 {
 					log.Info("delete ebpf Service", "Name", svc.Name, "Namespace", svc.Namespace)
-					r.Listens.DeleteService(svc.Name, svc.Namespace)
+					delSvc = svc
 				}
 			}
 		}
-		log.Info("Deployment deleted", "Name", deployObject.Name, "Namespace", deployObject.Namespace)
+
+		infoC := data.ServiceElement{
+			Name:         delSvc.Name,
+			Namespace:    delSvc.Namespace,
+			IP:           delSvc.IP,
+			Ports:        delSvc.Ports,
+			NodePorts:    delSvc.NodePorts,
+			DeployLister: delSvc.DeployLister}
+		r.InfoChannel <- data.ServiceEleAction{
+			Action: scaffold.ActionDelete,
+			SvcEle: infoC,
+		}
+
+		log.Info("Deployment safely deleted", "Name", deployObject.Name, "Namespace", deployObject.Namespace)
 		return ctrl.Result{}, nil
 	}
 

@@ -209,14 +209,14 @@ func editTarget(klaTargetMapAct chan KlaTargetMapAction, xdpobj *xdpObjects, log
 		case target := <-klaTargetMapAct:
 			if target.Action == ActionAdd {
 				// insert target info into maps
-				log.V(6).Info("Received add target: %+v", target)
+				log.V(6).Info("Received add target", "target", target)
 				if err := xdpobj.KlaTargetMap.Put(&target.Svc.Ip4, &target.Svc); err != nil {
 					log.Error(err, "failed to put xdp target map")
 				}
 				log.V(6).Info("target info inserted into maps")
 			} else if target.Action == ActionDelete {
 				// delete target info from maps
-				log.V(6).Info("Received del target: %+v", target)
+				log.V(6).Info("Received del target", "target", target)
 				if err := xdpobj.KlaTargetMap.Delete(&target.Svc.Ip4); err != nil {
 					log.Error(err, "failed to delete xdp target map")
 				}
