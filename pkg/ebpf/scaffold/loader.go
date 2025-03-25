@@ -39,7 +39,7 @@ type KlaTargetMapAction struct {
 
 type KlaNodePortsAction struct {
 	Action   uint32
-	nodeport uint16
+	Nodeport uint16
 }
 
 type loader struct {
@@ -233,12 +233,12 @@ func editNodeports(klaNodeportsAct chan KlaNodePortsAction, xdpobj *xdpObjects, 
 		case nodeportAct := <-klaNodeportsAct:
 			if nodeportAct.Action == ActionAdd {
 				// insert nodeport info into maps
-				if err := xdpobj.KlaNodeports.Put(&nodeportAct.nodeport, &nodeportAct.nodeport); err != nil {
+				if err := xdpobj.KlaNodeports.Put(&nodeportAct.Nodeport, &nodeportAct.Nodeport); err != nil {
 					log.Error(err, "failed to put xdp nodeport map")
 				}
 			} else if nodeportAct.Action == ActionDelete {
 				// delete nodeport info from maps
-				if err := xdpobj.KlaNodeports.Delete(&nodeportAct.nodeport); err != nil {
+				if err := xdpobj.KlaNodeports.Delete(&nodeportAct.Nodeport); err != nil {
 					log.Error(err, "failed to delete xdp nodeport map")
 				}
 			}

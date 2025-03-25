@@ -209,7 +209,7 @@ func main() {
 
 	// initial the channel between the controller and ebpf manager
 
-	infoListenChannel := make(chan data.ServiceElement)
+	infoListenChannel := make(chan data.ServiceEleAction)
 	ListenList := data.NewListenElement()
 
 	// DeployEbpf() initial ebpf manager and deploy ebpf programs

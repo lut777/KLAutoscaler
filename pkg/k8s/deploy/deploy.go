@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 
+	"github.com/lut777/KLAutoscaler/pkg/ebpf/scaffold"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/data"
 	"github.com/lut777/KLAutoscaler/pkg/utils"
 	appsv1 "k8s.io/api/apps/v1"
@@ -16,7 +17,7 @@ import (
 type DevelopmentReconciler struct {
 	client.Client
 	Scheme      *runtime.Scheme
-	InfoChannel chan data.ServiceElement
+	InfoChannel chan data.ServiceEleAction
 	Listens     *data.ListenElement
 }
 
@@ -114,14 +115,21 @@ func (r *DevelopmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Replicas:  *deployObject.Spec.Replicas,
 		}
 
+		ports := make([]int, 0, len(svcs[0].Spec.Ports))
+		for _, port := range svcs[0].Spec.Ports {
+			ports = append(ports, int(port.Port))
+		}
 		infoC := data.ServiceElement{
 			Name:         svcs[0].Name,
 			Namespace:    svcs[0].Namespace,
 			IP:           svcs[0].Spec.ClusterIP,
-			Ports:        []int{},
+			Ports:        ports,
 			NodePorts:    nodePorts,
 			DeployLister: deploys}
-		r.InfoChannel <- infoC
+		r.InfoChannel <- data.ServiceEleAction{
+			Action: scaffold.ActionAdd,
+			SvcEle: infoC,
+		}
 		//		r.Listens.AddService(infoC)
 	} else if *deployObject.Spec.Replicas > 0 {
 		r.Listens.DeleteService(svcs[0].Name, svcs[0].Namespace)

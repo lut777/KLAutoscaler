@@ -26,87 +26,64 @@ type DeploymentElement struct {
 }
 
 type ListenElement struct {
-	Service map[string]ServiceElement
-	Mux     sync.RWMutex
+	Service   map[string]ServiceElement
+	nodePorts map[int]string
+	Mux       sync.RWMutex
 }
 
-type NodePort struct {
-	nodePorts    map[uint16]string
-	svcNodePorts map[string][]uint16
-	Mux          sync.Mutex
+type ServiceEleAction struct {
+	Action uint32
+	SvcEle ServiceElement
 }
 
-func NewNodePort() *NodePort {
-	return &NodePort{
-		nodePorts:    make(map[uint16]string),
-		svcNodePorts: make(map[string][]uint16),
+func NewListenElement() *ListenElement {
+	return &ListenElement{
+		Service:   make(map[string]ServiceElement),
+		Mux:       sync.RWMutex{},
+		nodePorts: make(map[int]string),
 	}
 }
 
-func (n *NodePort) GetNodePort(svcName string) ([]uint16, bool) {
+func (n *ListenElement) GetNodePort(svcName string) ([]int, bool) {
 	n.Mux.Lock()
 	defer n.Mux.Unlock()
-	nps, exist := n.svcNodePorts[svcName]
+	svc, exist := n.Service[svcName]
 	if exist {
-		return nps, exist
+		return svc.NodePorts, exist
 	}
 	return nil, exist
 }
 
-func (n *NodePort) AddNodePort(svcName string, nodePorts []uint16) error {
-	n.Mux.Lock()
-	defer n.Mux.Unlock()
-	if len(nodePorts) == 0 {
-		return fmt.Errorf("nodePorts is empty")
-	}
-	if _, exist := n.svcNodePorts[svcName]; exist {
-		return fmt.Errorf("service %s already exists", svcName)
-	}
-	n.svcNodePorts[svcName] = nodePorts
-	for _, np := range nodePorts {
-		n.nodePorts[np] = svcName
-	}
-	return nil
-}
+func (l *ListenElement) UpdateService(newSvc ServiceElement) (added []int, deled []int, err error) {
+	l.Mux.Lock()
+	defer l.Mux.Unlock()
 
-func (n *NodePort) DeleteNodePort(svcName string) {
-	n.Mux.Lock()
-	defer n.Mux.Unlock()
-	for _, np := range n.svcNodePorts[svcName] {
-		delete(n.nodePorts, np)
+	svcName := newSvc.Name + "/" + newSvc.Namespace
+	oldSvc, ok := l.Service[svcName]
+	if !ok {
+		return nil, nil, fmt.Errorf("service %s/%s does not exist, please add first", newSvc.Name, newSvc.Namespace)
 	}
-	delete(n.svcNodePorts, svcName)
-}
-
-func (n *NodePort) UpdateNodePort(svcName string, nodePorts []uint16) (added []uint16, deled []uint16, err error) {
-	n.Mux.Lock()
-	defer n.Mux.Unlock()
-	if len(nodePorts) == 0 {
-		return nil, nil, fmt.Errorf("nodePorts is empty")
-	}
-	nps, exist := n.svcNodePorts[svcName]
-	if !exist {
-		return nil, nil, fmt.Errorf("service %s not exist", svcName)
-	}
-	added = make([]uint16, 0)
-	deled = make([]uint16, 0)
-	for _, np := range nps {
-		if !contain(nodePorts, np) {
+	oldNps := oldSvc.NodePorts
+	newNps := newSvc.NodePorts
+	added = make([]int, 0)
+	deled = make([]int, 0)
+	for _, np := range oldNps {
+		if !contain(newNps, np) {
 			deled = append(deled, np)
-			delete(n.nodePorts, np)
+			delete(l.nodePorts, np)
 		}
 	}
-	for _, np := range nodePorts {
-		if _, exist := n.nodePorts[np]; !exist {
+	for _, np := range newNps {
+		if _, exist := l.nodePorts[np]; !exist {
 			added = append(added, np)
-			n.nodePorts[np] = svcName
+			l.nodePorts[np] = svcName
 		}
 	}
-	n.svcNodePorts[svcName] = nodePorts
+	l.Service[svcName] = newSvc
 	return added, deled, nil
 }
 
-func contain(nodePorts []uint16, np uint16) bool {
+func contain(nodePorts []int, np int) bool {
 	for _, p := range nodePorts {
 		if p == np {
 			return true
@@ -115,21 +92,29 @@ func contain(nodePorts []uint16, np uint16) bool {
 	return false
 }
 
-func NewListenElement() *ListenElement {
-	return &ListenElement{
-		Service: make(map[string]ServiceElement),
-	}
-}
-
-func (l *ListenElement) AddService(svc ServiceElement) {
+func (l *ListenElement) AddService(svc ServiceElement) error {
 	l.Mux.Lock()
 	defer l.Mux.Unlock()
+	if _, ok := l.Service[svc.Name+"/"+svc.Namespace]; ok {
+		return fmt.Errorf("service %s/%s already exists", svc.Name, svc.Namespace)
+	}
 	l.Service[svc.Name+"/"+svc.Namespace] = svc
+	for _, np := range svc.NodePorts {
+		l.nodePorts[np] = svc.Name + "/" + svc.Namespace
+	}
+	return nil
 }
 
 func (l *ListenElement) DeleteService(name, namespace string) {
 	l.Mux.Lock()
 	defer l.Mux.Unlock()
+	svc, ok := l.Service[name+"/"+namespace]
+	if !ok {
+		return
+	}
+	for _, np := range svc.NodePorts {
+		delete(l.nodePorts, np)
+	}
 	delete(l.Service, name+"/"+namespace)
 }
 

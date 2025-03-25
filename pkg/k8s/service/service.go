@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/lut777/KLAutoscaler/pkg/ebpf/scaffold"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/data"
 	"github.com/lut777/KLAutoscaler/pkg/utils"
 	appsv1 "k8s.io/api/apps/v1"
@@ -16,7 +17,7 @@ import (
 type ServiceReconciler struct {
 	client.Client
 	Scheme      *runtime.Scheme
-	InfoChannel chan data.ServiceElement
+	InfoChannel chan data.ServiceEleAction
 	Listens     *data.ListenElement
 }
 
@@ -106,6 +107,10 @@ func (r *ServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		}
 	}
 
+	ports := make([]int, 0, len(svcObject.Spec.Ports))
+	for _, port := range svcObject.Spec.Ports {
+		ports = append(ports, int(port.Port))
+	}
 	replicaCount := dps[0].Spec.Replicas
 	if *replicaCount == 0 {
 		nodePorts := utils.GetNodePorts(svcObject)
@@ -114,11 +119,14 @@ func (r *ServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			Name:         svcObject.Name,
 			Namespace:    svcObject.Namespace,
 			IP:           svcObject.Spec.ClusterIP,
-			Ports:        []int{},
+			Ports:        ports,
 			NodePorts:    nodePorts,
 			DeployLister: deploys}
 		log.Info("insert ebpf Service", "Name", infoC.Name, "Namespace", infoC.Namespace, "info", infoC)
-		r.InfoChannel <- infoC
+		r.InfoChannel <- data.ServiceEleAction{
+			Action: scaffold.ActionAdd,
+			SvcEle: infoC,
+		}
 	}
 
 	log.Info("Service Reconcile", "Name", svcObject.Name, "Namespace", svcObject.Namespace, "selectors", svcSelector, "replicas", replicaCount)

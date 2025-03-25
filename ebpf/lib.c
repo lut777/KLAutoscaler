@@ -43,7 +43,7 @@ int sys_enter_connect(struct trace_event_raw_sys_enter *ctx) {
         bpf_probe_read_user(&address4, sizeof(address4), addr);
         dstAddr4 = address4.sin_addr.s_addr;
         portv4 = bpf_htons(address4.sin_port);
-        bpf_printk("connect to %x:%d", dstAddr4, portv4);
+//        bpf_printk("connect to %x:%d", dstAddr4, portv4);
 
         struct target_key *value;
 		value = bpf_map_lookup_elem(&kla_target_map, &dstAddr4);
@@ -56,7 +56,8 @@ int sys_enter_connect(struct trace_event_raw_sys_enter *ctx) {
                 return 0;
             }
             result->timestamp = bpf_ktime_get_ns();
-            result->key = *value;
+            result->key.ip4 = dstAddr4;
+            result->key.port = portv4;
             bpf_ringbuf_submit(result, 0);
             bpf_map_delete_elem(&kla_target_map, &dstAddr4);
 		}
