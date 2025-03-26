@@ -9,6 +9,7 @@ import (
 var (
 	AutoScalerAnnotation = "autoscaler.klautoscaler.io/scaling"
 	KLAFinalizer         = "autoscaler.klautoscaler.io/finalizer"
+	ScalerOne            = 1
 )
 
 type ServiceElement struct {
@@ -28,7 +29,7 @@ type DeploymentElement struct {
 }
 
 type ListenElement struct {
-	Service   map[string]ServiceElement
+	Services  map[string]ServiceElement
 	nodePorts map[int]string
 	Mux       sync.RWMutex
 }
@@ -40,22 +41,34 @@ type ServiceEleAction struct {
 
 func NewListenElement() *ListenElement {
 	return &ListenElement{
-		Service:   make(map[string]ServiceElement),
+		Services:  make(map[string]ServiceElement),
 		Mux:       sync.RWMutex{},
 		nodePorts: make(map[int]string),
 	}
+}
+
+func (l *ListenElement) GetWithIp(ip uint32) (svcEle ServiceElement, exist bool) {
+	ipString := net.IPv4(byte(ip>>24), byte(ip>>16), byte(ip>>8), byte(ip)).String()
+	l.Mux.Lock()
+	defer l.Mux.Unlock()
+	for _, svcEle := range l.Services {
+		if svcEle.IP == ipString {
+			return svcEle, true
+		}
+	}
+	return svcEle, false
 }
 
 func (l *ListenElement) DelWithIP(ip uint32) {
 	ipString := net.IPv4(byte(ip>>24), byte(ip>>16), byte(ip>>8), byte(ip)).String()
 	l.Mux.Lock()
 	defer l.Mux.Unlock()
-	for _, svcEle := range l.Service {
+	for _, svcEle := range l.Services {
 		if svcEle.IP == ipString {
 			for _, np := range svcEle.NodePorts {
 				delete(l.nodePorts, np)
 			}
-			delete(l.Service, svcEle.Name+"/"+svcEle.Namespace)
+			delete(l.Services, svcEle.Name+"/"+svcEle.Namespace)
 		}
 	}
 }
@@ -63,7 +76,7 @@ func (l *ListenElement) DelWithIP(ip uint32) {
 func (n *ListenElement) GetNodePort(svcName string) ([]int, bool) {
 	n.Mux.Lock()
 	defer n.Mux.Unlock()
-	svc, exist := n.Service[svcName]
+	svc, exist := n.Services[svcName]
 	if exist {
 		return svc.NodePorts, exist
 	}
@@ -75,7 +88,7 @@ func (l *ListenElement) UpdateService(newSvc ServiceElement) (added []int, deled
 	defer l.Mux.Unlock()
 
 	svcName := newSvc.Name + "/" + newSvc.Namespace
-	oldSvc, ok := l.Service[svcName]
+	oldSvc, ok := l.Services[svcName]
 	if !ok {
 		return nil, nil, fmt.Errorf("service %s/%s does not exist, please add first", newSvc.Name, newSvc.Namespace)
 	}
@@ -95,7 +108,7 @@ func (l *ListenElement) UpdateService(newSvc ServiceElement) (added []int, deled
 			l.nodePorts[np] = svcName
 		}
 	}
-	l.Service[svcName] = newSvc
+	l.Services[svcName] = newSvc
 	return added, deled, nil
 }
 
@@ -111,10 +124,10 @@ func contain(nodePorts []int, np int) bool {
 func (l *ListenElement) AddService(svc ServiceElement) error {
 	l.Mux.Lock()
 	defer l.Mux.Unlock()
-	if _, ok := l.Service[svc.Name+"/"+svc.Namespace]; ok {
+	if _, ok := l.Services[svc.Name+"/"+svc.Namespace]; ok {
 		return fmt.Errorf("service %s/%s already exists", svc.Name, svc.Namespace)
 	}
-	l.Service[svc.Name+"/"+svc.Namespace] = svc
+	l.Services[svc.Name+"/"+svc.Namespace] = svc
 	for _, np := range svc.NodePorts {
 		l.nodePorts[np] = svc.Name + "/" + svc.Namespace
 	}
@@ -124,25 +137,25 @@ func (l *ListenElement) AddService(svc ServiceElement) error {
 func (l *ListenElement) DeleteService(name, namespace string) {
 	l.Mux.Lock()
 	defer l.Mux.Unlock()
-	svc, ok := l.Service[name+"/"+namespace]
+	svc, ok := l.Services[name+"/"+namespace]
 	if !ok {
 		return
 	}
 	for _, np := range svc.NodePorts {
 		delete(l.nodePorts, np)
 	}
-	delete(l.Service, name+"/"+namespace)
+	delete(l.Services, name+"/"+namespace)
 }
 
 func (l *ListenElement) GetService(name, namespace string) (ServiceElement, bool) {
 	l.Mux.RLock()
 	defer l.Mux.RUnlock()
-	svc, ok := l.Service[name+"/"+namespace]
+	svc, ok := l.Services[name+"/"+namespace]
 	return svc, ok
 }
 
 func (l *ListenElement) GetServices() map[string]ServiceElement {
 	l.Mux.RLock()
 	defer l.Mux.RUnlock()
-	return l.Service
+	return l.Services
 }

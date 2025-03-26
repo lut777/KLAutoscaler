@@ -61,8 +61,8 @@ func (e *EbpfManager) Start() {
 	e.klaTargetMapAct <- exampTarAct
 
 	go e.sendInfos()
-	go e.readRingBuffer()
-	go e.monitorSvc()
+	// go e.readRingBuffer()
+	// go e.monitorSvc()
 
 }
 
