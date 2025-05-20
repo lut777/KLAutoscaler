@@ -2,6 +2,7 @@ package scaler
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 
 	"github.com/go-logr/logr"
@@ -27,12 +28,12 @@ func NewScaler(klaResultMap chan scaffold.XdpResultT, le *data.ListenElement, lo
 	var config *rest.Config
 	var err error
 	if kubeconfig == "" {
-		config, err = clientcmd.BuildConfigFromFlags("", kubeconfig)
+		config, err = clientcmd.BuildConfigFromFlags("", clientcmd.RecommendedHomeFile)
 		if err != nil {
 			panic(err)
 		}
 	} else {
-		config, err = clientcmd.BuildConfigFromFlags("", clientcmd.RecommendedHomeFile)
+		config, err = clientcmd.BuildConfigFromFlags("", kubeconfig)
 		if err != nil {
 			panic(err)
 		}
@@ -59,19 +60,20 @@ func (s *Scaler) Start() {
 		case <-s.ctx.Done():
 			return
 		case result := <-s.klaResultMap:
-			s.Listens.DelWithIP(result.Key.Ip4)
-			s.scale(result)
+			ip4b := result.Key.Ip4
+			ip4 := binary.LittleEndian.Uint32(binary.BigEndian.AppendUint32(nil, ip4b))
+			svcEle, exist := s.Listens.GetWithIp(ip4)
+			if !exist {
+				s.log.Info("Scaler Service not found", "ip", ip4)
+				return
+			}
+			s.Listens.DelWithIP(ip4)
+			s.scale(svcEle)
 		}
 	}
 }
 
-func (s *Scaler) scale(result scaffold.XdpResultT) {
-	ip := result.Key.Ip4
-	svcEle, exist := s.Listens.GetWithIp(ip)
-	if !exist {
-		s.log.Info("Service not found", "ip", ip)
-		return
-	}
+func (s *Scaler) scale(svcEle data.ServiceElement) {
 	var choseName, choseNS string
 	for _, depEle := range svcEle.DeployLister {
 		if depEle.Replicas == 0 && depEle.Name != "" {

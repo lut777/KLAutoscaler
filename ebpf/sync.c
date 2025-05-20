@@ -138,8 +138,7 @@ int xdp_prog(struct xdp_md *ctx){
 					bpf_map_delete_elem(&kla_target_map, &ip_addr->daddr);
 				}
 			}
-		}
-		else if (ip_protocol == IPPROTO_UDP) {
+		} else if (ip_protocol == IPPROTO_UDP) {
 			struct udphdr *udp_addr;
 			if (!parse_udp(ctx, eth_addr, ip_addr, &udp_addr)){
 				goto done;

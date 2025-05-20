@@ -1,5 +1,5 @@
 # Image URL to use all building/pushing image targets
-IMG ?= controller:latest
+IMG ?= klautoscaler:v0.1
 
 # Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
@@ -105,7 +105,11 @@ run: manifests generate fmt vet ## Run a controller from your host.
 # More info: https://docs.docker.com/develop/develop-images/build_enhancements/
 .PHONY: docker-build
 docker-build: ## Build docker image with the manager.
-	$(CONTAINER_TOOL) build -t ${IMG} .
+	$(CONTAINER_TOOL) build --target prod -t ${IMG} .
+
+.PHONY: docker-build-debug
+docker-build-debug: ## Build docker image with the manager.
+	$(CONTAINER_TOOL) build --target debug -t ${IMG} .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.
@@ -207,6 +211,14 @@ $(ENVTEST): $(LOCALBIN)
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.
 $(GOLANGCI_LINT): $(LOCALBIN)
 	$(call go-install-tool,$(GOLANGCI_LINT),github.com/golangci/golangci-lint/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION))
+
+.PHONY: local-image-run
+local-image-run:
+	docker run --ulimit memlock=-1:-1 --cap-add=CAP_BPF --cap-add=CAP_SYS_ADMIN --cap-add=CAP_NET_ADMIN -v /root/.kube/config:/root/.kube/config \
+	-v /sys/kernel/debug:/sys/kernel/debug \
+  	-v /sys/kernel/tracing:/sys/kernel/tracing \
+	 --privileged \
+	--network host --security-opt seccomp=unconfined --security-opt apparmor=unconfined --name kautoscaler-local-image-run klautoscaler:v0.1
 
 # go-install-tool will 'go install' any package with custom target and name of binary, if it doesn't exist
 # $1 - target path with name of binary

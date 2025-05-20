@@ -10,6 +10,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/lut777/KLAutoscaler/pkg/ebpf/scaffold"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/data"
+	"github.com/lut777/KLAutoscaler/pkg/k8s/scaler"
 )
 
 type EbpfManager struct {
@@ -61,7 +62,9 @@ func (e *EbpfManager) Start() {
 	e.klaTargetMapAct <- exampTarAct
 
 	go e.sendInfos()
-	// go e.readRingBuffer()
+
+	scaler := scaler.NewScaler(e.klaResultMap, e.Listens, e.log, e.ctx)
+	go scaler.Start()
 	// go e.monitorSvc()
 
 }
@@ -166,21 +169,16 @@ func (e *EbpfManager) monitorSvc() {
 		case <-time.After(5 * time.Second):
 			svcs := e.Listens.GetServices()
 			for _, svc := range svcs {
-				e.log.Info("Service", "Name", svc.Name, "Namespace", svc.Namespace, "Ports", svc.Ports, "NodePorts", svc.NodePorts, "DeployLister", svc.DeployLister)
+				e.log.Info("Service", "Name", svc.Name, "Namespace", svc.Namespace, "IP", svc.IP, "Ports", svc.Ports, "NodePorts", svc.NodePorts, "DeployLister", svc.DeployLister)
+				ip4s := uint32(50880522)
+				// 改变一下ip4s的端序
+				ip4 := binary.LittleEndian.Uint32(binary.BigEndian.AppendUint32(nil, ip4s))
+				_, exist := e.Listens.GetWithIp(ip4)
+				if !exist {
+					e.log.Info("Scaler Service not found", "ip", ip4)
+					return
+				}
 			}
-		}
-	}
-}
-
-func (e *EbpfManager) readRingBuffer() {
-	e.log.Info("EbpfManager readRingBuffer started")
-	for {
-		select {
-		case <-e.ctx.Done():
-			return
-		case event := <-e.klaResultMap:
-			e.Listens.DelWithIP(event.Key.Ip4)
-			e.log.Info("revoke", "port", event.Key.Port, "ip", event.Key.Ip4)
 		}
 	}
 }
