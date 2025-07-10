@@ -1,0 +1,254 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+    control-plane: controller-manager
+  name: klautoscaler-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+  name: klautoscaler-controller-manager
+  namespace: klautoscaler-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+  name: klautoscaler-leader-election-role
+  namespace: klautoscaler-system
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+  name: klautoscaler-manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: klautoscaler-metrics-auth-role
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: klautoscaler-metrics-reader
+rules:
+- nonResourceURLs:
+  - /metrics
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+  name: klautoscaler-leader-election-rolebinding
+  namespace: klautoscaler-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: klautoscaler-leader-election-role
+subjects:
+- kind: ServiceAccount
+  name: klautoscaler-controller-manager
+  namespace: klautoscaler-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+  name: klautoscaler-manager-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: klautoscaler-manager-role
+subjects:
+- kind: ServiceAccount
+  name: klautoscaler-controller-manager
+  namespace: klautoscaler-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: klautoscaler-metrics-auth-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: klautoscaler-metrics-auth-role
+subjects:
+- kind: ServiceAccount
+  name: klautoscaler-controller-manager
+  namespace: klautoscaler-system
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+    control-plane: controller-manager
+  name: klautoscaler-controller-manager-metrics-service
+  namespace: klautoscaler-system
+spec:
+  ports:
+  - name: https
+    port: 8443
+    protocol: TCP
+    targetPort: 8443
+  selector:
+    app.kubernetes.io/name: klautoscaler
+    control-plane: controller-manager
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: klautoscaler
+    control-plane: controller-manager
+  name: klautoscaler-controller-manager
+  namespace: klautoscaler-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: klautoscaler
+      control-plane: controller-manager
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: manager
+      labels:
+        app.kubernetes.io/name: klautoscaler
+        control-plane: controller-manager
+    spec:
+      containers:
+      - args:
+        - --metrics-bind-address=:8443
+        - --leader-elect
+        - --health-probe-bind-address=:8081
+        command:
+        - /manager
+        image: controller:latest
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: manager
+        ports: []
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+          requests:
+            cpu: 500m
+            memory: 1Gi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_BPF
+            - CAP_SYS_ADMIN
+            - CAP_NET_ADMIN
+          privileged: true
+          runAsUser: 0
+        volumeMounts:
+        - mountPath: /sys/kernel/debug
+          name: kernel-debug
+        - mountPath: /sys/kernel/tracing
+          name: kernel-tracing
+      hostNetwork: true
+      hostPID: true
+      securityContext:
+        appArmorProfile:
+          type: Unconfined
+        runAsNonRoot: false
+        seccompProfile:
+          type: Unconfined
+      serviceAccountName: klautoscaler-controller-manager
+      terminationGracePeriodSeconds: 10
+      volumes:
+      - hostPath:
+          path: /sys/kernel/debug
+          type: Directory
+        name: kernel-debug
+      - hostPath:
+          path: /sys/kernel/tracing
+          type: Directory
+        name: kernel-tracing

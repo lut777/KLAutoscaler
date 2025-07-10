@@ -59,6 +59,7 @@ int sys_enter_connect(struct trace_event_raw_sys_enter *ctx) {
             result->key.ip4 = dstAddr4;
             result->key.port = portv4;
             bpf_ringbuf_submit(result, 0);
+            bpf_printk("event submit %x", value->ip4);
             bpf_map_delete_elem(&kla_target_map, &dstAddr4);
 		}
 

@@ -30,6 +30,7 @@ import (
 	"github.com/lut777/KLAutoscaler/pkg/k8s/data"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/deploy"
 	"github.com/lut777/KLAutoscaler/pkg/k8s/service"
+	"github.com/lut777/KLAutoscaler/pkg/k8s/watcher"
 	"github.com/lut777/KLAutoscaler/pkg/utils"
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
@@ -218,6 +219,8 @@ func main() {
 	setupLog.Info("Starting ebpf manager")
 	go eBPFMgr.Start()
 	defer cancelFunc()
+
+	go watcher.Start()
 
 	// +kubebuilder:scaffold:builder
 	if err := (&deploy.DevelopmentReconciler{

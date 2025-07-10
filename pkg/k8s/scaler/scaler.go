@@ -60,12 +60,14 @@ func (s *Scaler) Start() {
 		case <-s.ctx.Done():
 			return
 		case result := <-s.klaResultMap:
+			s.log.Info("receive event")
 			ip4b := result.Key.Ip4
 			ip4 := binary.LittleEndian.Uint32(binary.BigEndian.AppendUint32(nil, ip4b))
+			s.log.Info("receive event", "ip", ip4)
 			svcEle, exist := s.Listens.GetWithIp(ip4)
 			if !exist {
 				s.log.Info("Scaler Service not found", "ip", ip4)
-				return
+				continue
 			}
 			s.Listens.DelWithIP(ip4)
 			s.scale(svcEle)

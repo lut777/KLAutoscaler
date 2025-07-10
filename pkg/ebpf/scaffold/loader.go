@@ -275,7 +275,7 @@ func receiveResult(klaResultMap chan XdpResultT, xdpobj *xdpObjects, log logr.Lo
 				log.Error(err, "parsing ringbuf event")
 				continue
 			}
-
+			log.Info("receive event from ebpf")
 			klaResultMap <- event
 		}
 	}

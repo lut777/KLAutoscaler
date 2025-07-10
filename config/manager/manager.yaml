@@ -50,13 +50,17 @@ spec:
       #             operator: In
       #             values:
       #               - linux
+      hostNetwork: true  # 使用宿主机网络（等效 --network host）
+      hostPID: true      # 需要内核调试时启用
       securityContext:
+        seccompProfile:
+          type: Unconfined  # 禁用 seccomp（等效 --security-opt seccomp=unconfined）
+        appArmorProfile:
+          type: Unconfined  # 禁用 AppArmor（等效 --security-opt apparmor=unconfined）
         # Projects are configured by default to adhere to the "restricted" Pod Security Standards.
         # This ensures that deployments meet the highest security requirements for Kubernetes.
         # For more details, see: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
+        runAsNonRoot: false
       containers:
       - command:
         - /manager
@@ -64,13 +68,19 @@ spec:
           - --leader-elect
           - --health-probe-bind-address=:8081
         image: controller:latest
+        imagePullPolicy: IfNotPresent
         name: manager
         ports: []
         securityContext:
-          allowPrivilegeEscalation: false
+          privileged: true  # 特权模式（包含所有 capabilities）
           capabilities:
-            drop:
-            - "ALL"
+            add: ["CAP_BPF", "CAP_SYS_ADMIN", "CAP_NET_ADMIN"]  # 显式添加权能
+          runAsUser: 0
+        # securityContext:
+        #   allowPrivilegeEscalation: false
+        #   capabilities:
+        #     drop:
+        #     - "ALL"
         livenessProbe:
           httpGet:
             path: /healthz
@@ -87,12 +97,31 @@ spec:
         # More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
         resources:
           limits:
-            cpu: 500m
-            memory: 128Mi
+            cpu: 2000m
+            memory: 2Gi
           requests:
-            cpu: 10m
-            memory: 64Mi
-        volumeMounts: []
-      volumes: []
+            cpu: 500m
+            memory: 1Gi
+        volumeMounts:
+        # - name: kube-config
+        #   mountPath: /root/.kube/config
+        #   subPath: config
+        - name: kernel-debug
+          mountPath: /sys/kernel/debug
+        - name: kernel-tracing
+          mountPath: /sys/kernel/tracing
+      volumes:
+      # - name: kube-config
+      #   hostPath:
+      #     path: /root/.kube/config  # 宿主机 kubeconfig 路径
+      #     type: File
+      - name: kernel-debug
+        hostPath:
+          path: /sys/kernel/debug
+          type: Directory
+      - name: kernel-tracing
+        hostPath:
+          path: /sys/kernel/tracing
+          type: Directory
       serviceAccountName: controller-manager
       terminationGracePeriodSeconds: 10
